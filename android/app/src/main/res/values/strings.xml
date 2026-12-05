@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">صندوق الحفر</string>
+    <string name="title_activity_main">صندوق الحفر</string>
+    <string name="package_name">com.drillingcashbox.app</string>
+    <string name="custom_url_scheme">com.drillingcashbox.app</string>
+</resources>

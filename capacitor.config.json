@@ -1,0 +1,8 @@
+{
+  "appId": "com.drillingcashbox.app",
+  "appName": "صندوق الحفر",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  }
+}
