@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
-<meta name="app-version" content="7">
+<meta name="app-version" content="8">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <title>صندوق الحفر</title>
@@ -194,7 +194,9 @@ function fixDb(){
 function EN(){return db.entries.filter(function(e){return (e.box||1)===ui.box})}
 function boxName(k){return db.names[k||ui.box]}
 function load(){try{var s=localStorage.getItem(KEY);if(s){var d=JSON.parse(s);if(d&&Array.isArray(d.entries)){db=d;fixDb();if(!db.seq)db.seq=db.entries.reduce(function(m,e){return Math.max(m,e.id||0)},0)}}}catch(e){}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){toast('تعذر حفظ البيانات: الذاكرة ممتلئة');return false}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){toast('تعذر حفظ البيانات: الذاكرة ممتلئة');return false}syncChanged();return true}
+/* ids that never clash between phones recording at the same time */
+function newId(){var n=Date.now()*10+Math.floor(Math.random()*10);while(db.entries.some(function(e){return e.id===n}))n++;if(n>db.seq)db.seq=n;return n}
 function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
 
@@ -216,7 +218,7 @@ function render(){
     if(b.dataset.box)b.querySelector('span').textContent=boxName(Number(b.dataset.box));
   });
   var titles={home:boxName(),adv:'السلف — '+boxName(),rpt:'التقارير — '+boxName(),set:'الإعدادات'};
-  $('hd').textContent=ui.tab==='adv'&&ui.worker?ui.worker:titles[ui.tab];
+  $('hd').innerHTML=esc(ui.tab==='adv'&&ui.worker?ui.worker:titles[ui.tab])+' <span id="syncB" style="font-size:14px;cursor:pointer">'+badgeTxt()+'</span>';
   var f={home:renderHome,adv:renderAdv,rpt:renderReports,set:renderSettings}[ui.tab];
   f();
   window.scrollTo(0,0);
@@ -225,7 +227,7 @@ function render(){
 function balCell(label,v){return '<div><span>'+label+'</span><b class="'+(v<0?'neg':'')+'">'+fmtNum(v)+'</b></div>'}
 
 function backupWarn(){
-  if(!db.entries.length)return '';
+  if(SY.code||!db.entries.length)return '';
   var last=lsGet(KEY_BK);
   var days=last?Math.floor((new Date(todayStr())-new Date(last))/86400000):999;
   if(days<7)return '';
@@ -347,7 +349,7 @@ function showPreview(){
 
 function renderSettings(){
   var last=lsGet(KEY_BK);
-  var h='<div class="card"><div class="lbl">البيانات المحفوظة على هذا الجوال</div><div style="font-size:18px;font-weight:700">'+EN().length+' حركة في '+esc(boxName())+' ('+db.entries.length+' بالمجموع)</div><div class="lbl" style="margin-top:6px">آخر نسخة احتياطية: '+(last?fmtDate(last):'لا يوجد')+'</div></div>';
+  var h=syncCard()+'<div class="card"><div class="lbl">'+(SY.code?'البيانات المحفوظة (على السيرفر وعلى الجوال)':'البيانات المحفوظة على هذا الجوال')+'</div><div style="font-size:18px;font-weight:700">'+EN().length+' حركة في '+esc(boxName())+' ('+db.entries.length+' بالمجموع)</div><div class="lbl" style="margin-top:6px">آخر نسخة احتياطية: '+(last?fmtDate(last):'لا يوجد')+'</div></div>';
   var bh='<div class="card"><h4>أسماء الصناديق</h4><div class="lbl">يظهر الاسم في الشريط السفلي وأعلى الشاشة وفي التقارير.</div>';
   [1,2].forEach(function(k){bh+='<label class="lbl">الصندوق '+k+'</label><input id="bn'+k+'" autocomplete="off" value="'+esc(boxName(k))+'">'});
   bh+='<button class="btn pri" id="bnsave" style="width:100%;margin-top:8px">حفظ الأسماء</button></div>';
@@ -362,7 +364,7 @@ function renderSettings(){
   h+='<div class="card"><h4>إصدار البرنامج: '+APP_VERSION+'</h4>'+(isNative()?'<div class="lbl">يتحقق البرنامج من التحديثات تلقائياً عند فتحه، وتصلك بدون تنزيل ملف جديد.</div>'+(pu?'<button class="btn pri" id="applyupd" style="width:100%">يوجد تحديث (إصدار '+pu+')، اضغط لتطبيقه</button>':'<button class="btn" id="chkupd" style="width:100%">التحقق من التحديث</button>'):'<div class="lbl">التحديثات التلقائية متوفرة في تطبيق الأندرويد.</div>')+'</div>';
   h+='<div class="card"><h4>نسخة احتياطية</h4><div class="lbl">يحفظ ملفاً بكل بياناتك، ثم تختار واتساب أو أي مكان لإرساله لنفسك.</div><button class="btn pri" id="bk" style="width:100%">حفظ / إرسال نسخة احتياطية</button></div>';
   h+='<div class="card"><h4>استرجاع نسخة</h4><div class="lbl">اختر ملف النسخة الاحتياطية. سيستبدل البيانات الحالية.</div><button class="btn" id="rs" style="width:100%">اختيار ملف النسخة</button></div>';
-  h+='<div class="card"><h4>حذف كل البيانات</h4><div class="lbl">لا يمكن التراجع. خذ نسخة احتياطية أولاً.</div><button class="btn danger" id="wipe" style="width:100%">حذف كل شيء</button></div>';
+  h+='<div class="card"><h4>حذف كل البيانات</h4><div class="lbl">لا يمكن التراجع. خذ نسخة احتياطية أولاً.'+(SY.code?' الحذف يصير على <b>كل الجوالات المتصلة</b>.':'')+'</div><button class="btn danger" id="wipe" style="width:100%">حذف كل شيء</button></div>';
   $('app').innerHTML=h;
 }
 
@@ -429,7 +431,7 @@ function saveForm(type,entry){
     if(!rec.project)return err('اختر المشروع (أضفه من الإعدادات)');
   }
   if(entry){var i=db.entries.findIndex(function(x){return x.id===entry.id});rec.id=entry.id;rec.ts=entry.ts;rec.box=entry.box||1;db.entries[i]=rec}
-  else{rec.id=++db.seq;rec.ts=Date.now();rec.box=ui.box;db.entries.push(rec)}
+  else{rec.id=newId();rec.ts=Date.now();rec.box=ui.box;db.entries.push(rec)}
   if(!save())return;
   lsSet(KEY_CUR,cur);
   if(rec.project)lsSet('mcb_proj',rec.project);
@@ -611,6 +613,7 @@ function blobToBase64(blob){return new Promise(function(res,rej){var r=new FileR
 function download(blob,name){var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1500)}
 async function shareFile(blob,name,title){
   try{
+    if(!isNative()&&window.AndroidBridge&&window.AndroidBridge.shareFile){window.AndroidBridge.shareFile(await blobToBase64(blob),name,blob.type||'application/octet-stream');return true}
     if(isNative()){
       var FS=plug('Filesystem'),SH=plug('Share');
       var w=await FS.writeFile({path:name,data:await blobToBase64(blob),directory:'CACHE'});
@@ -660,6 +663,7 @@ async function sharePDF(rep){
 }
 function printReport(rep){
   $('printArea').innerHTML=rep.html;
+  if(window.AndroidBridge&&window.AndroidBridge.print){window.AndroidBridge.print(rep.title);setTimeout(function(){$('printArea').innerHTML=''},60000);return}
   window.onafterprint=function(){$('printArea').innerHTML='';window.onafterprint=null};
   window.print();
 }
@@ -697,10 +701,151 @@ function doRestore(file){
   r.readAsText(file);
 }
 
+/* ---------- sync between phones (Firebase), like the restaurant and stock apps: no email ----------
+   Each phone signs in anonymously by itself. Phones that use the same PROJECT CODE share the data in
+   p/{code}/d, one small document per item, so two phones can record at the same time:
+     "e<id>"   one movement (in / out / advance), all its fields
+     "b1","b2" each cash box's name and project list
+   Each phone keeps its own copy and works without internet. Every local change waits in PEND until the
+   server confirms it, so nothing is lost if the app closes offline, and changes from the server never
+   overwrite an item that still has an unsent local change. */
+var FB_CFG={apiKey:"AIzaSyBFWaSNSKKFNWo-HbGr3z4sYmk_T65RouQ",authDomain:"satcon-drilling.firebaseapp.com",projectId:"satcon-drilling",
+  storageBucket:"satcon-drilling.firebasestorage.app",messagingSenderId:"32074463541",appId:"1:32074463541:web:c81db11efc47be9c80b47c"};
+/* the Firebase library: bundled in new APKs, otherwise taken from the site (older APKs and the web version) */
+var FB_SRC=['fb.js','https://ghassan-sabei.github.io/satcon-report/stock/fb.js'];
+var SY_KEY='mcb_sync',PEND_KEY='mcb_pend';
+var SY=(function(){try{return JSON.parse(lsGet(SY_KEY))||{}}catch(e){return {}}})();
+var PEND=(function(){try{return JSON.parse(lsGet(PEND_KEY))||{}}catch(e){return {}}})();
+var SST={ready:false,cache:true,err:'',lastOk:0,flushing:false};
+var fbx=null,fauth=null,fdb=null,fbP=null,unsub=null,SHADOW=null,needRender=false;
+function saveSY(){lsSet(SY_KEY,JSON.stringify(SY))}
+function savePend(){lsSet(PEND_KEY,JSON.stringify(PEND))}
+function pendN(){return Object.keys(PEND).length}
+function mark(k){PEND[k]=Date.now()+Math.random()}
+function colOf(code){return fbx.collection(fdb,'p',code,'d')}
+function allRecs(){var m={};
+  [1,2].forEach(function(k){m['b'+k]=JSON.stringify({name:db.names[k],projects:db.projects[k]||[]})});
+  db.entries.forEach(function(e){var o={};Object.keys(e).sort().forEach(function(f){if(f!=='id')o[f]=e[f]});m['e'+e.id]=JSON.stringify(o)});
+  return m}
+function recById(id){var s=allRecs()[id];return s?JSON.parse(s):null}
+function shadowInit(){SHADOW=allRecs()}
+function syncChanged(){
+  if(!SY.code)return;if(!SHADOW){shadowInit();return}
+  var now=allRecs(),ch=false,k;
+  for(k in now)if(SHADOW[k]!==now[k]){mark(k);ch=true}
+  for(k in SHADOW)if(!(k in now)){mark(k);ch=true}
+  SHADOW=now;if(ch){savePend();updBadge();setTimeout(flush,300)}
+}
+/* apply one item from the server to the local data; true if something changed */
+function applyRec(id,x){var k=id.charAt(0);
+  if(k==='b'){var n=Number(id.slice(1));if(n!==1&&n!==2||x.deleted)return false;
+    var nm=String(x.name||('صندوق '+n)),pj=Array.isArray(x.projects)?x.projects.filter(function(p){return typeof p==='string'&&p}):[];
+    if(db.names[n]===nm&&JSON.stringify(db.projects[n])===JSON.stringify(pj))return false;db.names[n]=nm;db.projects[n]=pj;return true}
+  if(k!=='e')return false;
+  var eid=Number(id.slice(1)),i=db.entries.findIndex(function(e){return e.id===eid});
+  if(x.deleted){if(i<0)return false;db.entries.splice(i,1);return true}
+  var rec={id:eid};Object.keys(x).forEach(function(f){if(f!=='id')rec[f]=x[f]});
+  if(!validEntry(rec))return false;
+  if(i<0){db.entries.push(rec);if(eid>db.seq)db.seq=eid;return true}
+  var o1={},o2={};Object.keys(db.entries[i]).sort().forEach(function(f){o1[f]=db.entries[i][f]});Object.keys(rec).sort().forEach(function(f){o2[f]=rec[f]});
+  if(JSON.stringify(o1)===JSON.stringify(o2))return false;db.entries[i]=rec;return true}
+function loadScript(i){return new Promise(function(res,rej){
+  (function next(n){if(n>=FB_SRC.length)return rej(new Error('nofb'));
+    var s=document.createElement('script');s.src=FB_SRC[n];s.onload=function(){window.FB?res():next(n+1)};s.onerror=function(){s.remove();next(n+1)};document.head.appendChild(s)})(0)})}
+function withNet(p){return Promise.race([p,new Promise(function(r,j){setTimeout(function(){j(new Error('timeout'))},25000)})])}
+function authUser(){return new Promise(function(res){var done=false,un=fbx.onAuthStateChanged(fauth,function(u){if(done)return;done=true;res(u);setTimeout(function(){try{un()}catch(e){}},0)})})}
+function ensureFb(){if(fbP)return fbP;
+  fbP=(window.FB?Promise.resolve():loadScript()).then(function(){fbx=window.FB;
+    var a=fbx.initializeApp(FB_CFG,'mcb');
+    try{fauth=fbx.initializeAuth(a,{persistence:[fbx.indexedDBLocalPersistence,fbx.browserLocalPersistence]})}catch(e){fauth=fbx.initializeAuth(a,{persistence:fbx.inMemoryPersistence})}
+    try{fdb=fbx.initializeFirestore(a,{localCache:fbx.persistentLocalCache({tabManager:fbx.persistentMultipleTabManager()})})}catch(e){fdb=fbx.initializeFirestore(a,{localCache:fbx.memoryLocalCache()})}
+    return authUser()}).then(function(u){return u||fbx.signInAnonymously(fauth)});
+  fbP.catch(function(){SST.err=fbx?'auth':'nofb';fbP=null;updBadge()});
+  return fbP}
+function startSync(){if(!SY.code)return;
+  ensureFb().then(function(){SST.err='';SST.ready=true;listen();flush();updBadge()}).catch(function(){setTimeout(startSync,30000)})}
+function stopListen(){if(unsub){try{unsub()}catch(e){}unsub=null}}
+function listen(){stopListen();
+  unsub=fbx.onSnapshot(colOf(SY.code),{includeMetadataChanges:true},function(snap){
+    SST.cache=snap.metadata.fromCache;if(!SST.cache)SST.lastOk=Date.now();
+    var ch=false;
+    snap.docChanges().forEach(function(c){var id=c.doc.id;if(PEND[id]||c.type==='removed')return;
+      var x=c.doc.data()||{};if(applyRec(id,x))ch=true});
+    if(ch){fixDb();lsSet(KEY,JSON.stringify(db));shadowInit();needRender=true}
+    updBadge();
+  },function(e){SST.err=String(e&&e.code||e);updBadge();stopListen();setTimeout(function(){if(SST.ready&&!unsub)listen()},20000)});
+}
+function flush(){
+  if(!SY.code||!SST.ready||SST.flushing||!pendN())return;
+  SST.flushing=true;var b=fbx.writeBatch(fdb),taken=[],n=0,all=allRecs();
+  for(var key in PEND){if(n>=400)break;var s=all[key];
+    b.set(fbx.doc(fdb,'p',SY.code,'d',key),s?JSON.parse(s):{deleted:true,at:Date.now()});taken.push([key,PEND[key]]);n++}
+  b.commit().then(function(){
+    taken.forEach(function(x){if(PEND[x[0]]===x[1])delete PEND[x[0]]});
+    savePend();SST.flushing=false;SST.lastOk=Date.now();SST.err='';updBadge();if(pendN())setTimeout(flush,200);
+  },function(e){SST.flushing=false;SST.err=String(e&&e.code||e);updBadge();setTimeout(flush,15000)});
+}
+setInterval(function(){if(SY.code&&SST.ready&&pendN()&&!SST.flushing)flush()},20000);
+/* redraw when another phone changed something, but never while the user is typing or a window is open */
+setInterval(function(){if(!needRender)return;
+  var a=document.activeElement,busy=a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  if(sheetOpen||viewerOpen||busy||!$('cf').classList.contains('hidden'))return;
+  needRender=false;var y=window.scrollY;render();window.scrollTo(0,y)},1500);
+function badgeTxt(){if(!SY.code)return '';var n=pendN();
+  if(SST.err==='nofb')return '⚪';
+  if(!SST.ready||SST.cache)return '🟠'+(n?' '+n:'');return n?'🟠 '+n:'🟢'}
+function updBadge(){var b=$('syncB');if(b)b.textContent=badgeTxt();var x=$('syS');if(x)x.innerHTML=syncStatus()}
+function hm(ts){var d=new Date(ts);return pad(d.getHours())+':'+pad(d.getMinutes())+' '+fmtDate(d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate()))}
+function syncStatus(){var n=pendN();
+  if(SST.err==='nofb')return '⚪ تعذر تحميل مكونات المزامنة. تأكد من الإنترنت.';
+  if(!SST.ready)return '🟠 جارٍ الاتصال...';
+  return (SST.cache?'🟠 بدون إنترنت. التغييرات تنرفع لحالها لما يرجع النت.':'🟢 متصل')+
+    (n?'<br>بانتظار الرفع: <b>'+n+'</b>':'<br>كل التغييرات مرفوعة ✓')+(SST.lastOk?'<br><span class="lbl">آخر اتصال: '+hm(SST.lastOk)+'</span>':'')}
+function netMsg(e){var c=String(e&&e.code||e&&e.message||e);
+  if(/nofb/.test(c))return 'تعذر تحميل مكونات المزامنة. تأكد من الإنترنت وحاول مرة ثانية.';
+  if(/admin-restricted|operation-not-allowed/.test(c))return 'الدخول المجهول (Anonymous) مو مفعّل على السيرفر.';
+  if(/permission/.test(c))return 'السيرفر رفض الطلب. تأكد من قواعد Firestore (Rules).';
+  return 'ما في إنترنت أو الاتصال ضعيف. حاول مرة ثانية.'}
+function syncCard(){
+  if(!SY.code)return '<div class="card"><h4>☁ المزامنة بين الجوالات</h4><div class="lbl">كل جوال يستعمل نفس <b>رمز المشروع</b> يشوف نفس الحركات بالصندوقين، ويقدر يسجل بنفس الوقت. ما يحتاج إيميل ولا كلمة سر.</div>'+
+    '<input type="text" id="syC" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="مثلاً satcon-hafr" style="width:100%;margin:6px 0">'+
+    '<div class="lbl" id="syErr" style="color:#b91c1c"></div>'+
+    '<button class="btn pri" id="syU" style="width:100%">📤 أول جوال: رفع بيانات هذا الجوال</button>'+
+    '<button class="btn" id="syJ" style="width:100%;margin-top:8px">📥 انضمام: تنزيل بيانات المشروع</button>'+
+    '<div class="lbl" style="margin-top:6px">النت مطلوب وقت الاتصال بس. بعدها البرنامج يشتغل بدون نت ويزامن لما يرجع.</div></div>';
+  return '<div class="card"><h4>☁ المزامنة</h4><div class="lbl">رمز المشروع: <b dir="ltr">'+esc(SY.code)+'</b></div><div id="syS" style="margin:6px 0">'+syncStatus()+'</div>'+
+    '<div class="row"><button class="btn" id="syNow">🔄 مزامنة الآن</button><button class="btn danger" id="syOut">فصل الجوال</button></div></div>';
+}
+function syCode(){var v=clean($('syC').value).toLowerCase(),e=$('syErr');
+  if(!/^[a-z0-9_-]{6,40}$/.test(v)){e.textContent='الرمز لازم يكون 6 أحرف إنكليزية أو أرقام على الأقل (مسموح الشرطة -)، بدون فراغات.';return null}
+  e.textContent='';return v}
+function syUpload(){var v=syCode();if(!v)return;
+  toast('جارٍ الاتصال...');
+  withNet(ensureFb().then(function(){return fbx.getDocsFromServer(fbx.query(colOf(v),fbx.limit(1)))})).then(function(q){
+    if(!q.empty){toast('هذا الرمز عليه بيانات. استعمل «انضمام» أو اختار رمز جديد');return}
+    PEND={};var all=allRecs();for(var k in all)mark(k);savePend();
+    SY.code=v;saveSY();SST.ready=true;shadowInit();listen();flush();render();
+    toast('تم الاتصال. جارٍ رفع '+pendN()+' عنصر، خلي البرنامج مفتوح لحد ما يصير 🟢');
+  }).catch(function(e){toast(netMsg(e))})}
+function syJoin(){var v=syCode();if(!v)return;
+  var local=db.entries.length;
+  (local?confirmBox('رح تنزل بيانات المشروع، و<b>الطلبيات اللي على هالجوال رح تنستبدل</b>. إذا عليه شي مو موجود على السيرفر، احفظ نسخة احتياطية أول.','متابعة وتنزيل',true):Promise.resolve(true)).then(function(ok){
+    if(!ok)return;toast('جارٍ تنزيل البيانات...');
+    withNet(ensureFb().then(function(){return fbx.getDocsFromServer(colOf(v))})).then(function(q){
+      if(q.empty){toast('ما في بيانات بهذا الرمز. إذا هذا أول جوال استعمل «رفع»');return}
+      lsSet(KEY_PREV,JSON.stringify(db));
+      db={seq:0,entries:[],projects:{1:[],2:[]},names:{1:'صندوق 1',2:'صندوق 2'}};q.docs.forEach(function(d){var x=d.data()||{};if(!x.deleted)applyRec(d.id,x)});fixDb();lsSet(KEY,JSON.stringify(db));
+      PEND={};savePend();SY.code=v;saveSY();SST.ready=true;shadowInit();listen();render();
+      toast('تم الاتصال: نزلت '+db.entries.length+' حركة');
+    }).catch(function(e){toast(netMsg(e))})})}
+function syOut(){var n=pendN();
+  confirmBox('فصل هذا الجوال؟ البيانات تضل عليه بس ما رح تتزامن بعد.'+(n?'<br><b>'+n+' تغيير ما انرفع ورح يضيع من السيرفر.</b>':''),'فصل',true).then(function(ok){
+    if(!ok)return;stopListen();SY={};saveSY();PEND={};savePend();SST.ready=false;render()})}
+
 /* ---------- events ---------- */
 document.addEventListener('click',function(ev){
   var t=ev.target;
-  var el=t.closest?t.closest('[data-tab],[data-add],[data-eid],[data-w],[data-rt],#dprev,#dnext,#wback,#wview,#wpdf,#wprint,#rview,#rpdf,#rprint,#vclose,#vzoom,#vprint,#vpdf,#applyupd,#chkupd,#bk,#bnsave,#padd,[data-pdel],#rs,#wipe'):null;
+  var el=t.closest?t.closest('[data-tab],[data-add],[data-eid],[data-w],[data-rt],#dprev,#dnext,#wback,#wview,#wpdf,#wprint,#rview,#rpdf,#rprint,#vclose,#vzoom,#vprint,#vpdf,#applyupd,#chkupd,#bk,#bnsave,#padd,[data-pdel],#rs,#wipe,#syU,#syJ,#syNow,#syOut,#syncB'):null;
   if(!el)return;
   if(el.dataset.tab){
     if(el.dataset.box){var nb=Number(el.dataset.box);if(nb!==ui.box){ui.box=nb;lsSet('mcb_box',String(nb));ui.proj='';ui.rpt.proj='';ui.rpt.worker=''}}
@@ -739,9 +884,14 @@ document.addEventListener('click',function(ev){
     case 'applyupd':location.reload();break;
     case 'chkupd':checkUpdate(true);break;
     case 'bk':doBackup();break;
+    case 'syU':syUpload();break;
+    case 'syJ':syJoin();break;
+    case 'syNow':if(!SST.ready)startSync();else{flush();listen()}updBadge();break;
+    case 'syOut':syOut();break;
+    case 'syncB':setTab('set');break;
     case 'rs':$('restoreFile').click();break;
     case 'wipe':
-      confirmBox('سيتم حذف كل الحركات نهائياً من هذا الجوال. هل أخذت نسخة احتياطية؟','متابعة',true).then(function(ok){
+      confirmBox('سيتم حذف كل الحركات نهائياً من '+(SY.code?'كل الجوالات المتصلة':'هذا الجوال')+'. هل أخذت نسخة احتياطية؟','متابعة',true).then(function(ok){
         if(!ok)return;
         return confirmBox('تأكيد أخير: حذف كل البيانات؟','نعم، احذف',true).then(function(ok2){
           if(!ok2)return;
@@ -772,7 +922,9 @@ if('serviceWorker' in navigator&&!isNative()&&/^https?:$/.test(location.protocol
 }
 
 load();
+if(SY.code)shadowInit();
 render();
+startSync();
 lsSet(KEY_BOOT,'ok');
 if(isNative()){
   setTimeout(function(){checkUpdate(false)},3000);
@@ -782,7 +934,7 @@ if(isNative()){
     if(Date.now()-last>3600000)checkUpdate(false);
   });
 }
-window.__mcb={db:function(){return db},ui:ui,buildReport:buildReport,makePDF:makePDF,fmtNum:fmtNum,parseAmt:parseAmt,sums:sums};
+window.__mcb={db:function(){return db},ui:ui,sync:{allRecs:allRecs,applyRec:applyRec},buildReport:buildReport,makePDF:makePDF,fmtNum:fmtNum,parseAmt:parseAmt,sums:sums};
 })();
 </script>
 </body>
